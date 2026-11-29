@@ -49,6 +49,7 @@ const FIRST_SIZE: Size<Pixels> = size(px(920.), px(640.));
 const OPEN_COALESCE: Duration = Duration::from_millis(250);
 
 fn main() -> ExitCode {
+    combine::apply_proxy();
     memory::tune();
     if let Some(code) = webview::probed() {
         exit(code);
