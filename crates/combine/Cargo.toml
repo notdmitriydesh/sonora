@@ -7,8 +7,11 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
+dirs.workspace = true
 log.workspace = true
 music.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 
 [lints]
