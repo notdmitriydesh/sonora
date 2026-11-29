@@ -132,15 +132,16 @@ fn main() -> ExitCode {
             spotify::SpotifyProvider::from_env()
                 .with_browser_confirmation(|| i18n::t!("login-browser-confirmed").to_string()),
         );
-        let providers: Vec<Arc<dyn music::MusicProvider>> = vec![
+        let providers: Vec<Arc<dyn music::MusicProvider>> = 
             Arc::new(youtube::YouTubeProvider::new()),
             spotify.clone(),
             Arc::new(combine::CombineProvider::new(
-            spotify.clone(),
-            vec![
-            Arc::new(deezer::DeezerProvider::new()),
-            Arc::new(youtube::YouTubeProvider::new()),
-            ],
+                spotify.clone(),
+                vec![
+                    spotify.clone(),
+                    Arc::new(deezer::DeezerProvider::new()),
+                    Arc::new(youtube::YouTubeProvider::new()),
+                ],
             )),
             Arc::new(apple::AppleProvider::new()),
             Arc::new(subsonic::SubsonicProvider::new()),
