@@ -18,6 +18,7 @@ ctr = "0.10"
 apple = { path = "crates/apple" }
 artwork = { path = "crates/artwork" }
 cli = { path = "crates/cli" }
+combine = { path = "crates/combine" }
 deezer = { path = "crates/deezer" }
 embed = { path = "crates/embed" }
 engine = { path = "crates/engine" }
