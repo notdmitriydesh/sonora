@@ -3,38 +3,59 @@
 //! cannot. Every source plays on its own account and plan, so nothing here changes what a
 //! service lets its listener hear.
 
+mod config;
 mod matching;
 mod player;
+
+pub use crate::config::apply_proxy;
 
 use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
 use music::{
-    InputSource, MusicProvider, PromptSink, ProviderSession, SignIn, WebSignIn, link::Linked,
+    Capabilities, InputSource, MusicProvider, PromptSink, ProviderSession, SignIn, WebSignIn,
+    link::Linked,
 };
 
+use crate::config::{Config, SOUND};
 use crate::player::{Factory, Lane};
 
-/// A provider whose library comes from `catalogue` and whose sound comes from `sources`, in
-/// the order they are tried.
+/// A provider whose library comes from the service `combine.json` names and whose sound comes
+/// from the others it turns on, in its order.
 pub struct CombineProvider {
     catalogue: Arc<dyn MusicProvider>,
-    sources: Vec<Arc<dyn MusicProvider>>,
+    candidates: Vec<Arc<dyn MusicProvider>>,
 }
 
 impl CombineProvider {
-    pub fn new(catalogue: Arc<dyn MusicProvider>, sources: Vec<Arc<dyn MusicProvider>>) -> Self {
-        Self { catalogue, sources }
+    /// `candidates` are the services the file may name. The library comes from the one it picks,
+    /// or from `fallback` when it names none of them.
+    pub fn new(fallback: Arc<dyn MusicProvider>, candidates: Vec<Arc<dyn MusicProvider>>) -> Self {
+        let wanted = Config::load().library();
+        let catalogue = candidates
+            .iter()
+            .find(|candidate| candidate.slug() == wanted)
+            .cloned()
+            .unwrap_or(fallback);
+        Self {
+            catalogue,
+            candidates,
+        }
     }
 
     /// Puts the sources' playback in place of the catalogue's own. A source that is not signed
     /// in, or cannot be reached, is left out and the rest still play.
     async fn combine(&self, session: ProviderSession) -> ProviderSession {
         let mut lanes = Vec::new();
-        for source in &self.sources {
+        for source in self
+            .candidates
+            .iter()
+            .filter(|source| SOUND.contains(&source.slug()))
+        {
             match source.restore().await {
                 Ok(Some(found)) => lanes.push(Lane {
+                    id: source.slug(),
                     api: found.api,
                     playback: found.playback,
                     qualities: found.capabilities.qualities,
@@ -43,8 +64,18 @@ impl CombineProvider {
                 Err(error) => log::warn!("combine: cannot restore {}: {error:#}", source.name()),
             }
         }
+        // The quality picker offers the levels of the service that plays, not the catalogue's.
+        let qualities = Config::load()
+            .order()
+            .first()
+            .and_then(|id| lanes.iter().find(|lane| lane.id == *id))
+            .map_or(session.capabilities.qualities, |lane| lane.qualities);
         ProviderSession {
             playback: Arc::new(Factory::new(session.api.clone(), lanes)),
+            capabilities: Capabilities {
+                qualities,
+                ..session.capabilities
+            },
             ..session
         }
     }
@@ -93,7 +124,7 @@ impl MusicProvider for CombineProvider {
     }
 
     fn protected(&self) -> bool {
-        self.sources.iter().any(|source| source.protected())
+        self.candidates.iter().any(|source| source.protected())
     }
 
     async fn restore(&self) -> Result<Option<ProviderSession>> {
