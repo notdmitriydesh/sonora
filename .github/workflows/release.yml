@@ -116,7 +116,7 @@ jobs:
           if [ -n "$NIGHTLY" ]; then
             export SONORA_VERSION="$NIGHTLY" SONORA_CHANNEL=nightly SONORA_COMMIT="$GITHUB_SHA"
           fi
-          cargo build --release --locked --package sonora --target "$TARGET"
+          cargo build --release --package sonora --target "$TARGET"
 
       - name: reuse the released executable
         if: inputs.reuse && runner.os != 'macOS'
