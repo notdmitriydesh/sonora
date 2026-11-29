@@ -135,6 +135,13 @@ fn main() -> ExitCode {
         let providers: Vec<Arc<dyn music::MusicProvider>> = vec![
             Arc::new(youtube::YouTubeProvider::new()),
             spotify.clone(),
+            Arc::new(combine::CombineProvider::new(
+            spotify.clone(),
+            vec![
+            Arc::new(deezer::DeezerProvider::new()),
+            Arc::new(youtube::YouTubeProvider::new()),
+            ],
+            )),
             Arc::new(apple::AppleProvider::new()),
             Arc::new(subsonic::SubsonicProvider::new()),
             Arc::new(jellyfin::JellyfinProvider::new()),
