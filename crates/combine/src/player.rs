@@ -17,10 +17,13 @@ use music::{
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::mpsc;
 
+use crate::config::Config;
 use crate::matching;
 
 /// One service the sound can come from.
 pub struct Lane {
+    /// The service's slug, which `combine.json` names it by.
+    pub id: &'static str,
     pub api: Arc<dyn MusicApi>,
     pub playback: Arc<dyn PlaybackFactory>,
     pub qualities: &'static [Offer],
@@ -54,6 +57,7 @@ impl PlaybackFactory for Factory {
             .unzip();
         let inner = Arc::new(Inner {
             catalogue: self.catalogue.clone(),
+            ids: self.lanes.iter().map(|lane| lane.id).collect(),
             apis: self.lanes.iter().map(|lane| lane.api.clone()).collect(),
             players,
             tx,
@@ -114,6 +118,7 @@ struct Current {
 
 struct Inner {
     catalogue: Arc<dyn MusicApi>,
+    ids: Vec<&'static str>,
     apis: Vec<Arc<dyn MusicApi>>,
     players: Vec<Box<dyn Player>>,
     tx: mpsc::UnboundedSender<PlaybackEvent>,
@@ -135,6 +140,15 @@ impl Drop for Inner {
 impl Inner {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The lanes that are on, in the order `combine.json` asks for them now.
+    fn order(&self) -> Vec<usize> {
+        Config::load()
+            .order()
+            .into_iter()
+            .filter_map(|id| self.ids.iter().position(|lane| *lane == id))
+            .collect()
     }
 
     fn active(&self) -> Option<&dyn Player> {
@@ -180,9 +194,10 @@ impl Inner {
             }
             state.epoch
         };
+        let order = self.order();
         let inner = self.clone();
         self.handle.spawn(async move {
-            for lane in from..inner.players.len() {
+            for &lane in order.iter().skip(from) {
                 let Some(own) = inner.resolve(lane, &id).await else {
                     continue;
                 };
@@ -224,10 +239,12 @@ impl Inner {
                     .filter(|current| Some(&current.id) == id)
                     .map(|current| (current.id.clone(), current.at, current.paused))
             };
+            let order = self.order();
             if let Some((id, at, paused)) = retry
-                && lane + 1 < self.players.len()
+                && let Some(position) = order.iter().position(|&other| other == lane)
+                && position + 1 < order.len()
             {
-                self.begin(id, at, paused, false, lane + 1);
+                self.begin(id, at, paused, false, position + 1);
                 return;
             }
         }
@@ -292,7 +309,7 @@ impl Player for Combined {
         let inner = self.0.clone();
         let id = track_id.to_owned();
         self.0.handle.spawn(async move {
-            for lane in 0..inner.players.len() {
+            for lane in inner.order() {
                 if let Some(own) = inner.resolve(lane, &id).await
                     && inner.players[lane].preload(&own, segue).is_ok()
                 {
